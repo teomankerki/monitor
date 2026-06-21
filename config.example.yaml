@@ -1,0 +1,45 @@
+server_name: "vps-production-1"
+interval_seconds: 60
+state_file: "state.json"
+
+telegram:
+  bot_token_env: "TELEGRAM_BOT_TOKEN"
+  chat_id_env: "TELEGRAM_CHAT_ID"
+  disable_notifications: false
+
+checks:
+  host:
+    enabled: true
+    cpu_percent_max: 90
+    memory_percent_max: 90
+    disk_percent_max: 90
+    disk_paths:
+      - "/"
+    load_1m_per_cpu_max: 2.0
+
+  docker:
+    enabled: true
+    require_docker: true
+    expected_containers:
+      - "nginx"
+      - "postgres"
+    ignore_containers: []
+    alert_on_unhealthy: true
+    alert_on_restarting: true
+
+alerts:
+  send_recovery: true
+  startup_message: true
+
+web:
+  enabled: true
+  # Bind to localhost only and put a TLS reverse proxy (nginx/Caddy) in front.
+  # Use 0.0.0.0 only if you really mean to expose it directly.
+  host: "127.0.0.1"
+  port: 8080
+  password_env: "MONITOR_PASSWORD"
+  secret_key_env: "MONITOR_SECRET_KEY"
+  session_ttl_seconds: 86400
+  # Set true once served over HTTPS so the session cookie is only sent over TLS.
+  cookie_secure: false
+  poll_seconds: 10

@@ -1,0 +1,51 @@
+services:
+  # Read-only proxy in front of the Docker socket. The monitor only needs to list
+  # and inspect containers, so every write/create/exec/start/stop endpoint is denied.
+  # This keeps the root-equivalent Docker socket out of the monitor container entirely:
+  # even if the monitor (or a dependency) is compromised, it cannot control the host.
+  docker-socket-proxy:
+    image: tecnativa/docker-socket-proxy
+    container_name: vps-docker-monitor-socket-proxy
+    restart: unless-stopped
+    environment:
+      CONTAINERS: 1   # allow GET /containers (list + inspect) — all the monitor needs
+      POST: 0         # deny every write endpoint (create/exec/start/stop/...)
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 64m
+    pids_limit: 100
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    # The proxy listens on tcp/2375 on the internal compose network only.
+    # Do NOT publish this port to the host.
+
+  monitor:
+    build:
+      context: ..
+    container_name: vps-docker-monitor
+    restart: unless-stopped
+    depends_on:
+      - docker-socket-proxy
+    env_file:
+      # Provides TELEGRAM_*, MONITOR_PASSWORD and MONITOR_SECRET_KEY.
+      - ../.env
+    environment:
+      # Talk to the proxy instead of mounting the socket. docker.from_env() honors this.
+      DOCKER_HOST: tcp://docker-socket-proxy:2375
+    ports:
+      # Publish to the host loopback ONLY. Terminate TLS with a reverse proxy
+      # (nginx/Caddy) in front of 127.0.0.1:8080 before exposing it publicly.
+      - "127.0.0.1:8080:8080"
+    # Hardening: keep the dashboard's surface minimal.
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 128m
+    pids_limit: 100
+    volumes:
+      - ../config.yaml:/app/config.yaml:ro
+      - ../state.json:/app/state.json

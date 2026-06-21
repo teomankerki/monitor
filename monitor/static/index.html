@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>VPS Monitor</title>
+  <style>
+    :root {
+      --bg: #0f1419;
+      --panel: #1a212b;
+      --panel-2: #222c38;
+      --text: #e6edf3;
+      --muted: #8b98a5;
+      --ok: #2ea043;
+      --fail: #f85149;
+      --border: #2d3744;
+      --accent: #2f81f7;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    .wrap { max-width: 880px; margin: 0 auto; padding: 24px 16px 48px; }
+    header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+    h1 { font-size: 20px; margin: 0; }
+    .muted { color: var(--muted); font-size: 13px; }
+    button {
+      background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 14px; cursor: pointer; font-size: 14px;
+    }
+    button:hover { border-color: var(--accent); }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; width: 100%; }
+    .summary { display: flex; gap: 10px; margin-bottom: 20px; flex-wrap: wrap; }
+    .pill { border: 1px solid var(--border); border-radius: 999px; padding: 6px 14px; font-size: 13px; background: var(--panel); }
+    .pill.fail { border-color: var(--fail); color: var(--fail); }
+    .pill.ok { border-color: var(--ok); color: var(--ok); }
+    .section-title { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 22px 0 10px; }
+    .card {
+      display: flex; align-items: center; gap: 12px; background: var(--panel);
+      border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; margin-bottom: 8px;
+    }
+    .dot { width: 10px; height: 10px; border-radius: 50%; flex: 0 0 auto; }
+    .dot.ok { background: var(--ok); box-shadow: 0 0 8px rgba(46,160,67,.6); }
+    .dot.fail { background: var(--fail); box-shadow: 0 0 8px rgba(248,81,73,.6); }
+    .card .title { font-weight: 600; font-size: 14px; }
+    .card .detail { color: var(--muted); font-size: 12px; font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; }
+    .card .grow { flex: 1 1 auto; min-width: 0; }
+    .login { max-width: 360px; margin: 12vh auto 0; background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 28px 24px; }
+    .login h1 { margin-bottom: 6px; }
+    .login input {
+      width: 100%; padding: 11px 12px; margin: 16px 0 12px; border-radius: 8px;
+      border: 1px solid var(--border); background: var(--bg); color: var(--text); font-size: 15px;
+    }
+    .error { color: var(--fail); font-size: 13px; min-height: 18px; margin-top: 10px; }
+    .hidden { display: none; }
+    .stale { color: var(--fail); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <!-- Login view -->
+    <div id="login-view" class="login hidden">
+      <h1>VPS Monitor</h1>
+      <div class="muted">Enter the dashboard password.</div>
+      <form id="login-form">
+        <input id="password" type="password" autocomplete="current-password" placeholder="Password" />
+        <button class="primary" type="submit">Sign in</button>
+        <div id="login-error" class="error"></div>
+      </form>
+    </div>
+
+    <!-- Dashboard view -->
+    <div id="dash-view" class="hidden">
+      <header>
+        <div>
+          <h1 id="server-name">VPS Monitor</h1>
+          <div class="muted" id="updated">&nbsp;</div>
+        </div>
+        <button id="logout">Sign out</button>
+      </header>
+      <div class="summary" id="summary"></div>
+      <div id="groups"></div>
+    </div>
+  </div>
+
+  <script>
+    const loginView = document.getElementById("login-view");
+    const dashView = document.getElementById("dash-view");
+    const loginForm = document.getElementById("login-form");
+    const loginError = document.getElementById("login-error");
+    let pollTimer = null;
+    let pollSeconds = 10;
+
+    function show(view) {
+      loginView.classList.toggle("hidden", view !== "login");
+      dashView.classList.toggle("hidden", view !== "dash");
+    }
+
+    function fmtTime(unix) {
+      if (!unix) return "no data yet";
+      const d = new Date(unix * 1000);
+      return "Last checked " + d.toLocaleTimeString();
+    }
+
+    function card(check) {
+      const el = document.createElement("div");
+      el.className = "card";
+      const dot = document.createElement("span");
+      dot.className = "dot " + (check.ok ? "ok" : "fail");
+      const grow = document.createElement("div");
+      grow.className = "grow";
+      const title = document.createElement("div");
+      title.className = "title";
+      title.textContent = check.title;        // textContent = no HTML injection
+      const detail = document.createElement("div");
+      detail.className = "detail";
+      detail.textContent = check.detail;
+      grow.appendChild(title);
+      grow.appendChild(detail);
+      el.appendChild(dot);
+      el.appendChild(grow);
+      return el;
+    }
+
+    function renderGroup(container, label, checks) {
+      if (checks.length === 0) return;
+      const h = document.createElement("div");
+      h.className = "section-title";
+      h.textContent = label;
+      container.appendChild(h);
+      checks.forEach((c) => container.appendChild(card(c)));
+    }
+
+    function render(data) {
+      document.getElementById("server-name").textContent = data.server_name || "VPS Monitor";
+      const updated = document.getElementById("updated");
+      updated.textContent = data.stale ? "Waiting for first check…" : fmtTime(data.generated_at);
+      updated.classList.toggle("stale", !!data.stale);
+
+      const summary = document.getElementById("summary");
+      summary.replaceChildren();
+      const mk = (cls, text) => {
+        const p = document.createElement("span");
+        p.className = "pill " + cls;
+        p.textContent = text;
+        return p;
+      };
+      summary.appendChild(mk(data.summary.fail ? "fail" : "ok",
+        data.summary.fail ? data.summary.fail + " failing" : "All systems normal"));
+      summary.appendChild(mk("", data.summary.ok + " OK"));
+      summary.appendChild(mk("", data.summary.total + " checks"));
+
+      const groups = document.getElementById("groups");
+      groups.replaceChildren();
+      const host = data.checks.filter((c) => c.group === "host");
+      const docker = data.checks.filter((c) => c.group === "docker");
+      const other = data.checks.filter((c) => c.group === "other");
+      renderGroup(groups, "Server", host);
+      renderGroup(groups, "Projects", docker);
+      renderGroup(groups, "Other", other);
+    }
+
+    async function loadStatus() {
+      let res;
+      try {
+        res = await fetch("/api/status", { credentials: "same-origin" });
+      } catch (_) {
+        return; // transient network error; keep last view and retry on next poll
+      }
+      if (res.status === 401) {
+        stopPolling();
+        show("login");
+        return;
+      }
+      if (!res.ok) return;
+      render(await res.json());
+    }
+
+    function startPolling() {
+      stopPolling();
+      loadStatus();
+      pollTimer = setInterval(loadStatus, pollSeconds * 1000);
+    }
+    function stopPolling() {
+      if (pollTimer) clearInterval(pollTimer);
+      pollTimer = null;
+    }
+
+    async function enterDashboard() {
+      try {
+        const meta = await fetch("/api/meta", { credentials: "same-origin" });
+        if (meta.ok) {
+          const m = await meta.json();
+          if (m.poll_seconds) pollSeconds = m.poll_seconds;
+        }
+      } catch (_) { /* use default */ }
+      show("dash");
+      startPolling();
+    }
+
+    loginForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      loginError.textContent = "";
+      const password = document.getElementById("password").value;
+      const res = await fetch("/api/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ password }),
+      });
+      if (res.ok) {
+        document.getElementById("password").value = "";
+        enterDashboard();
+      } else if (res.status === 429) {
+        loginError.textContent = "Too many attempts. Wait a minute and try again.";
+      } else {
+        loginError.textContent = "Incorrect password.";
+      }
+    });
+
+    document.getElementById("logout").addEventListener("click", async () => {
+      await fetch("/api/logout", { method: "POST", credentials: "same-origin" });
+      stopPolling();
+      show("login");
+    });
+
+    // Decide initial view based on whether the existing cookie is still valid.
+    (async function init() {
+      try {
+        const res = await fetch("/api/status", { credentials: "same-origin" });
+        if (res.ok) {
+          enterDashboard();
+          return;
+        }
+      } catch (_) { /* backend unreachable — fall through to login */ }
+      show("login");
+    })();
+  </script>
+</body>
+</html>

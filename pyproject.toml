@@ -1,0 +1,38 @@
+[project]
+name = "vps-docker-monitor"
+version = "0.1.0"
+description = "A small VPS and Docker health monitor with Telegram alerts."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+dependencies = [
+  "docker>=7.1.0",
+  "psutil>=5.9.8",
+  "PyYAML>=6.0.1",
+  "requests>=2.32.0",
+  "fastapi>=0.110.0",
+  "uvicorn>=0.29.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0.0",
+  "httpx>=0.27.0",
+]
+
+[project.scripts]
+vps-monitor = "monitor.main:run_cli"
+vps-monitor-web = "monitor.web:run_web"
+
+[tool.setuptools.packages.find]
+include = ["monitor*"]
+
+[tool.setuptools.package-data]
+monitor = ["static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"

@@ -1,0 +1,41 @@
+[Unit]
+Description=VPS Docker Monitor
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/vps-docker-monitor
+EnvironmentFile=/opt/vps-docker-monitor/.env
+# Serves the dashboard AND runs the check loop + Telegram alerting in one process.
+# Binds to web.host from config.yaml (default 127.0.0.1) — front it with a TLS proxy.
+# For headless mode (alerts only, no dashboard) swap this for the `vps-monitor` binary.
+ExecStart=/opt/vps-docker-monitor/.venv/bin/vps-monitor-web --config /opt/vps-docker-monitor/config.yaml
+Restart=always
+RestartSec=10
+
+# --- Sandboxing / hardening ---
+# Reading the Docker socket needs either root or membership in the `docker` group
+# (which is root-equivalent). To drop root, create a dedicated user, add it to the
+# `docker` group, and uncomment the next two lines:
+# User=vps-monitor
+# Group=vps-monitor
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/opt/vps-docker-monitor
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+[Install]
+WantedBy=multi-user.target
