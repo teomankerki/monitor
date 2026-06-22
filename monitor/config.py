@@ -1,10 +1,14 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import logging
+import os
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 import yaml
+
+LOGGER = logging.getLogger("vps-monitor.config")
 
 
 @dataclass(frozen=True)
@@ -71,10 +75,44 @@ class AppConfig:
 
 def load_config(path: str | Path) -> AppConfig:
     config_path = Path(path)
-    raw = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
-    if not isinstance(raw, dict):
-        raise ValueError("Config file must contain a YAML mapping at the top level.")
-    return parse_config(raw)
+    if config_path.exists():
+        raw = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
+        if not isinstance(raw, dict):
+            raise ValueError("Config file must contain a YAML mapping at the top level.")
+    else:
+        LOGGER.warning(
+            "Config file %s not found; using built-in defaults plus environment overrides "
+            "(MONITOR_SERVER_NAME, MONITOR_EXPECTED_CONTAINERS, MONITOR_IGNORE_CONTAINERS).",
+            config_path,
+        )
+        raw = {}
+    return apply_env_overrides(parse_config(raw))
+
+
+def _split_csv(value: str) -> tuple[str, ...]:
+    return tuple(item.strip() for item in value.split(",") if item.strip())
+
+
+def apply_env_overrides(config: AppConfig) -> AppConfig:
+    """Allow the most useful fields to be set via env vars, for file-less deployments
+    (e.g. Coolify) where mounting a config.yaml is inconvenient."""
+    server_name = os.getenv("MONITOR_SERVER_NAME")
+    expected = os.getenv("MONITOR_EXPECTED_CONTAINERS")
+    ignore = os.getenv("MONITOR_IGNORE_CONTAINERS")
+    if server_name is None and expected is None and ignore is None:
+        return config
+
+    docker = config.checks.docker
+    if expected is not None:
+        docker = replace(docker, expected_containers=_split_csv(expected))
+    if ignore is not None:
+        docker = replace(docker, ignore_containers=_split_csv(ignore))
+
+    return replace(
+        config,
+        server_name=server_name if server_name is not None else config.server_name,
+        checks=replace(config.checks, docker=docker),
+    )
 
 
 def parse_config(raw: dict[str, Any]) -> AppConfig:

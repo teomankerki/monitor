@@ -115,6 +115,16 @@ The dashboard password and cookie-signing key are read from the environment
 (`MONITOR_PASSWORD`, `MONITOR_SECRET_KEY`), not from `config.yaml`, so they stay out of
 any committed file.
 
+### Running without a config file
+
+`config.yaml` is optional. If it is missing, the app starts on built-in defaults — handy
+for platforms like Coolify where mounting a file is awkward. A few key fields can then be
+set via environment variables instead:
+
+- `MONITOR_SERVER_NAME` — name shown in alerts and the dashboard
+- `MONITOR_EXPECTED_CONTAINERS` — comma-separated containers that must exist (e.g. `nginx,postgres`)
+- `MONITOR_IGNORE_CONTAINERS` — comma-separated containers to skip
+
 ## Deploy With systemd
 
 On the VPS:
